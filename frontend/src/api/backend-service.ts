@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, Handover, OverviewResult, PageResult } from '@/data/types'
 
 export { moduleMeta }
 
@@ -66,5 +66,55 @@ export async function downloadEntries(
 export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
+  return await response.json()
+}
+
+/** 修订接班单：新版待办 + 历史实施证据，均带版本号。 */
+export async function loadHandover(artifact: string, planId?: number): Promise<Handover> {
+  const query = new URLSearchParams({ artifact })
+  // 指定 planId 时读该方案自己的接班单；不传则跟进最新版，供修复实施领取。
+  const path = planId
+    ? `/api/restore-plan/${planId}/handover`
+    : `/api/restore-process/handover?${query}`
+  const response = await request(path)
+  if (response.status === 404) throw new Error(`找不到「${artifact}」的修复方案`)
+  if (!response.ok) throw new Error('接班单读取失败')
+  return await response.json()
+}
+
+export async function claimStep(payload: {
+  artifact: string
+  step_no?: number
+  step?: string
+  operator?: string
+}): Promise<ActionResult> {
+  const response = await request('/api/restore-process/claim', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function submitReceipt(payload: Record<string, unknown>): Promise<ActionResult> {
+  const response = await request('/api/restore-process/receipts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function publishRevision(
+  planId: number,
+  payload: {
+    reason: string
+    cancel_steps?: string[]
+    add_steps?: Record<string, unknown>[]
+    modify_steps?: Record<string, unknown>[]
+  },
+): Promise<ActionResult> {
+  const response = await request(`/api/restore-plan/${planId}/revisions`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
   return await response.json()
 }

@@ -16,34 +16,50 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
         with closing(self.connect()) as db, db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
-            )
-            db.executemany(
-                "INSERT OR IGNORE INTO modules VALUES (?,?)",
-                [
-                    (name, json.dumps(rows, ensure_ascii=False))
-                    for name, rows in SEED_ROWS.items()
-                ],
-            )
+            self._initialize(db)
+
+    def _initialize(self, db):
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
+        )
+        db.executemany(
+            "INSERT OR IGNORE INTO modules VALUES (?,?)",
+            [
+                (name, json.dumps(rows, ensure_ascii=False))
+                for name, rows in SEED_ROWS.items()
+            ],
+        )
+
+    def reset(self):
+        """恢复到示例数据，供测试和本地重置使用。"""
+        with closing(self.connect()) as db, db:
+            db.execute("DROP TABLE IF EXISTS modules")
+            self._initialize(db)
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
-    def edit(self, module):
+    def edit_many(self, *modules):
+        """一个事务内读写多个模块；跨模块的版本与回执更新必须原子提交。"""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {module: self.read(db, module) for module in modules}
+            token = self.active.set((db, records))
             try:
-                yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                yield records
+                for module in modules:
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records[module], ensure_ascii=False), module),
+                    )
             finally:
                 self.active.reset(token)
+
+    @contextmanager
+    def edit(self, module):
+        with self.edit_many(module):
+            yield
 
     @staticmethod
     def read(db, module):
@@ -58,8 +74,8 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            return records.get(module) if module in records else self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 

@@ -181,7 +181,9 @@
 import { onMounted, ref } from 'vue'
 import { fetchJson } from '@/api/client'
 
-interface SimpleDict { [key: string]: unknown }
+// 跨模块快照是弱结构数据，模板里按键取值，这里用宽松索引类型避免误报。
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+interface SimpleDict { [key: string]: any }
 
 const health = ref<SimpleDict | null>(null)
 const healthState = ref<'loading' | 'ready' | 'error'>('loading')

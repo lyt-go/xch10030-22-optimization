@@ -75,3 +75,27 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 修复方案的版本与修订接班单
+
+修复方案支持多版本。旧的「施工中」方案被修订后保留为历史版本，实施证据仍挂在原版本上，
+新版按自己的工序清单推进；`app/services/restore_versioning.py` 集中实现这套规则。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/restore-plan/{id}/versions` | 查看同一方案的版本链 |
+| `GET /api/restore-plan/{id}/handover` | 该方案版本的接班单（待办 + 历史证据） |
+| `POST /api/restore-plan/{id}/revisions` | 发布修订：`reason`、`cancel_steps`、`add_steps`、`modify_steps` |
+| `GET /api/restore-process/handover?artifact=...` | 按藏品读取最新版接班单 |
+| `POST /api/restore-process/claim` | 按接班单领取下一道满足条件的工序 |
+| `POST /api/restore-process/receipts` | 提交完成回执（按版本、回执编号幂等） |
+
+关键规则：
+
+- 旧版回执按提交时版本落账，并在 `版本说明` / `实际完成工序` 中写明实际完成了哪一版哪道工序。
+- 同一回执编号重投只承认一次；同版工序已有承认回执时，后到的回执只作追加证据。
+- 新版工序需要本版承认回执，或由相邻旧版同名称、同工艺、同材料的已完成工序承接；
+  仅步骤序号相同但工序名称不同，不算完成。
+- 新版未满足前置条件的新工序（如显微检查需等多余树脂去除完成）留在待办，不能领取，也不能凭旧回执记完成。
+- 发布新版时仍在提交中的旧回执暂不计入新版，重投原请求后才按工艺、材料与经办回执核验承接。
+
